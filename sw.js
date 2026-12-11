@@ -1,5 +1,5 @@
 // Caches the app so it opens instantly and works offline. Bump VERSION when files change.
-const VERSION = 'budget-v6';
+const VERSION = 'budget-v7';
 const FILES = ['./', 'index.html', 'app.js', 'parser.js', 'categories.js', 'sync.js', 'manifest.webmanifest',
   'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));

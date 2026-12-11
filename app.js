@@ -19,6 +19,7 @@ function normalise(s) {
   for (const k in s.overrides) if (typeof s.overrides[k] === 'string') s.overrides[k] = { c: s.overrides[k], t: 0 };
   for (const r of s.rules) r.t ||= 0;
   for (const c of s.categories) c.t ||= 0;
+  const inc = s.categories.find(c => c.id === 'income'); if (inc && inc.name === 'Income' && !inc.t) inc.name = 'Other income'; // renamed default
   // add any built-in categories introduced after this data was created
   for (const c of DEFAULT_CATEGORIES) if (!s.categories.find(x => x.id === c.id) && !s.tomb.cats[c.id]) s.categories.push({ ...c, t: 0 });
   s.pinned ||= { ...structuredClone(DEFAULT_PINNED) }; s.pinned.t ||= 0;
@@ -168,7 +169,7 @@ function render() {
       <span class="c-name">${max ? `<i class="sw" style="background:${swatch(c.id)}"></i>` : ''}${esc(c.name)}</span><span class="c-val num">${c.kind === 'transfer' ? (v >= 0 ? fmt(v) + ' out' : '+' + fmt(-v) + ' in') : fmt(v)}</span>
       <span class="c-meta" ${max ? 'style="padding-left:18px"' : ''}>${pct}${n} transaction${n === 1 ? '' : 's'}</span></button>`;
   };
-  const otherRows = [...rows('income'), ...rows('transfer')];
+  const incomeRows = rows('income'), transferRows = rows('transfer');
 
   // Trend
   const trendMonths = months.slice(Math.max(0, mi - 11), mi + 1);
@@ -197,7 +198,8 @@ function render() {
         <h2>Spending by category</h2>
         ${slices.length ? `<div class="donut ${V.cat ? 'has-sel' : ''}" id="donut"></div>` : ''}
         ${spendRows.map(c => catRow(c, 1, cur.spent)).join('') || '<p style="color:var(--text-2)">Nothing spent this month.</p>'}
-        ${otherRows.length ? `<div class="sub-head">Money in &amp; transfers</div>${otherRows.map(c => catRow(c, 0, 0)).join('')}` : ''}
+        ${incomeRows.length ? `<div class="sub-head" style="display:flex"><span style="flex:1">Income</span><span class="num">${fmt(incomeRows.reduce((s, c) => s + cur.byCat[c.id], 0))}</span></div>${incomeRows.map(c => catRow(c, 0, 0)).join('')}` : ''}
+        ${transferRows.length ? `<div class="sub-head">Transfers <span style="text-transform:none;letter-spacing:0">· between your own accounts and pots</span></div>${transferRows.map(c => catRow(c, 0, 0)).join('')}` : ''}
       </section>
     </div>
     <div class="col">

@@ -15,7 +15,8 @@ export const DEFAULT_CATEGORIES = [
   { id: 'shopping',   name: 'Shopping',             kind: 'spend' },
   { id: 'other',      name: 'Other',                kind: 'spend' },
   { id: 'salary',     name: 'Salary',               kind: 'income' },
-  { id: 'income',     name: 'Income',               kind: 'income' },
+  { id: 'cash',       name: 'Cash deposits',        kind: 'income' },
+  { id: 'income',     name: 'Other income',         kind: 'income' },
   { id: 'contrib',    name: 'Contributions',        kind: 'income' },
   { id: 'pots',       name: 'Pots & savings',       kind: 'transfer' },
   { id: 'own',        name: 'Own account transfers',kind: 'transfer' },
@@ -34,6 +35,8 @@ const R = (cat, re, opts = {}) => ({ cat, re, ...opts });
 const BUILT_IN = [
   // Pots and internal movements
   R('income', /^Interest for /i),
+  // Cash paid in at a PayPoint or Post Office (money in, so purchases there aren't affected)
+  R('cash', /paypoint|pay point|post office|cash deposit|cash dep\b|^cash\b/i, { sign: 'in' }),
   R('pots', /^(Deposit|Withdrawal)\b/i, { pot: true }),
   R('pots', /^Transfer (to|from) Pot$/i),
   // Credit cards (Monzo Flex is a credit product, so its repayments and draws net off here)
