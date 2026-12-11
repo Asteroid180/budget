@@ -1,4 +1,4 @@
-import { DEFAULT_CATEGORIES, DEFAULT_PINNED, categorise, displayName, suggestKey } from './categories.js';
+import { DEFAULT_CATEGORIES, DEFAULT_PINNED, DEFAULT_SALARY, categorise, displayName, suggestKey } from './categories.js';
 import { getConfig, setConfig, syncOnce, testConfig, makeSetupCode, readSetupCode } from './sync.js';
 
 // ---------- Storage ----------
@@ -9,7 +9,7 @@ const now = () => Date.now();
 const fresh = () => ({
   version: 1, txns: {}, overrides: {}, rules: [], holder: null, imports: [], wipedAt: 0,
   categories: DEFAULT_CATEGORIES.map(c => ({ ...c, t: 0 })), pinned: { ...structuredClone(DEFAULT_PINNED), t: 0 },
-  tomb: { rules: {}, cats: {}, ov: {} },
+  tomb: { rules: {}, cats: {}, ov: {} }, salary: { ...DEFAULT_SALARY, t: 0 },
 });
 function normalise(s) {
   if (!s || s.version !== 1) return fresh();
@@ -22,6 +22,7 @@ function normalise(s) {
   // add any built-in categories introduced after this data was created
   for (const c of DEFAULT_CATEGORIES) if (!s.categories.find(x => x.id === c.id) && !s.tomb.cats[c.id]) s.categories.push({ ...c, t: 0 });
   s.pinned ||= { ...structuredClone(DEFAULT_PINNED) }; s.pinned.t ||= 0;
+  s.salary ||= { ...DEFAULT_SALARY, t: 0 };
   return s;
 }
 function load() { try { return normalise(JSON.parse(localStorage.getItem(KEY))); } catch { return fresh(); } }
@@ -60,7 +61,7 @@ function merge(a, b) {
     version: 1, wipedAt: a.wipedAt, holder: a.holder || b.holder,
     txns: { ...b.txns, ...a.txns }, overrides: ov,
     rules: Object.entries(rules).filter(([k, r]) => !(tomb.rules[k] >= r.t)).map(([, r]) => r).sort((x, y) => y.t - x.t),
-    categories: cats, pinned: newer(a.pinned, b.pinned), tomb,
+    categories: cats, pinned: newer(a.pinned, b.pinned), salary: newer(a.salary, b.salary), tomb,
     imports: Object.values(imports).sort((x, y) => x.at.localeCompare(y.at)),
   };
 }
@@ -92,7 +93,7 @@ function toast(msg, ms = 4500) {
 const V = { book: 'personal', month: null, cat: null, q: '', showTransfers: false, limit: 60 };
 
 function allTx() {
-  const ctx = { overrides: ovMap(), rules: S.rules, holder: S.holder };
+  const ctx = { overrides: ovMap(), rules: S.rules, holder: S.holder, salary: S.salary };
   return Object.values(S.txns).map(t => ({ ...t, cat: categorise(t, ctx) }));
 }
 const monthsOf = list => [...new Set(list.map(t => t.date.slice(0, 7)))].sort();
@@ -158,7 +159,7 @@ function render() {
     const v = cur.byCat[c.id]; const n = monthTx.filter(t => t.cat === c.id && !isPotInternal(t)).length;
     const pct = total > 0 && v > 0 ? Math.round(v / total * 100) + '% · ' : '';
     return `<button class="cat-row" data-cat="${c.id}" aria-pressed="${V.cat === c.id}">
-      <span class="c-name">${esc(c.name)}</span><span class="c-val num">${fmt(v)}</span>
+      <span class="c-name">${esc(c.name)}</span><span class="c-val num">${c.kind === 'transfer' ? (v >= 0 ? fmt(v) + ' out' : '+' + fmt(-v) + ' in') : fmt(v)}</span>
       ${max ? `<span class="c-bar"><i style="width:${Math.max(0, v / max * 100)}%"></i></span>` : ''}
       <span class="c-meta">${pct}${n} transaction${n === 1 ? '' : 's'}</span></button>`;
   };
@@ -370,6 +371,14 @@ function openSettings() {
         <div class="btn-row" style="margin-top:8px"><button class="btn" data-addcat>+ New category</button></div>
       </div>
 
+      <div class="set-sec"><h4>Salary</h4>
+        <p>A transfer from yourself into your personal account counts as salary when it is at least this much and arrives on or after this day of the month. Smaller or earlier ones count as own-account transfers.</p>
+        <div class="set-list">
+          <div class="set-item"><span class="grow">At least (£)</span><input id="salMin" type="number" inputmode="decimal" min="0" step="50" value="${S.salary.min / 100}" style="width:110px;border:1px solid var(--line);background:var(--card);border-radius:6px;padding:4px 6px"></div>
+          <div class="set-item"><span class="grow">On or after day</span><input id="salDay" type="number" inputmode="numeric" min="1" max="31" value="${S.salary.fromDay}" style="width:110px;border:1px solid var(--line);background:var(--card);border-radius:6px;padding:4px 6px"></div>
+        </div>
+      </div>
+
       <div class="set-sec"><h4>Rules you’ve taught it (${S.rules.length})</h4>
         <p>Checked before the built-in rules, top first. Tap any transaction to add one.</p>
         <div class="set-list">${S.rules.map((r, i) => `<div class="set-item"><span class="grow"><code>${esc(r.text)}</code> → ${esc(catById(r.cat).name)} <span style="color:var(--text-3);font-size:12px">· ${r.book}</span></span><button data-delrule="${i}" style="color:var(--neg)">Remove</button></div>`).join('') || '<div class="set-item"><span class="grow" style="color:var(--text-3)">None yet</span></div>'}</div>
@@ -405,6 +414,12 @@ function openSettings() {
       S.pinned.t = now();
       if (V.cat === id) V.cat = null; save(); draw(sheet); render();
     });
+    const salSave = () => {
+      const min = Math.round(parseFloat(sheet.querySelector('#salMin').value) * 100), day = parseInt(sheet.querySelector('#salDay').value, 10);
+      if (!(min >= 0) || !(day >= 1 && day <= 31)) return;
+      S.salary = { min, fromDay: day, t: now() }; save(); render();
+    };
+    sheet.querySelector('#salMin').onchange = salSave; sheet.querySelector('#salDay').onchange = salSave;
     sheet.querySelector('[data-addcat]').onclick = () => { if (newCategory()) { draw(sheet); render(); } };
     sheet.querySelectorAll('[data-delrule]').forEach(b => b.onclick = () => { const [r] = S.rules.splice(+b.dataset.delrule, 1); S.tomb.rules[ruleKey(r)] = now(); save(); draw(sheet); render(); });
     sheet.querySelector('[data-clearov]')?.addEventListener('click', () => { if (confirm('Reset all one-off category changes?')) { for (const k in S.overrides) S.tomb.ov[k] = now(); S.overrides = {}; save(); draw(sheet); render(); } });

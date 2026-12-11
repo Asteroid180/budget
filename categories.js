@@ -14,11 +14,15 @@ export const DEFAULT_CATEGORIES = [
   { id: 'eatingout',  name: 'Eating out',           kind: 'spend' },
   { id: 'shopping',   name: 'Shopping',             kind: 'spend' },
   { id: 'other',      name: 'Other',                kind: 'spend' },
+  { id: 'salary',     name: 'Salary',               kind: 'income' },
   { id: 'income',     name: 'Income',               kind: 'income' },
   { id: 'contrib',    name: 'Contributions',        kind: 'income' },
   { id: 'pots',       name: 'Pots & savings',       kind: 'transfer' },
   { id: 'own',        name: 'Own account transfers',kind: 'transfer' },
 ];
+
+// Salary arrives as a manual transfer from your own other account near the end of the month
+export const DEFAULT_SALARY = { min: 250000, fromDay: 20 }; // pence, day of month
 
 export const DEFAULT_PINNED = {
   personal: ['shared', 'amazon', 'workfood', 'creditcard'],
@@ -97,7 +101,7 @@ function holderTokens(holder) {
 
 // Returns a category id for a transaction.
 // Order: manual override → your taught rules → built-in rules → Other.
-export function categorise(t, { overrides = {}, rules = [], holder = null } = {}) {
+export function categorise(t, { overrides = {}, rules = [], holder = null, salary = DEFAULT_SALARY } = {}) {
   if (overrides[t.id]) return overrides[t.id];
   const d = t.description;
   const up = d.toUpperCase();
@@ -110,6 +114,7 @@ export function categorise(t, { overrides = {}, rules = [], holder = null } = {}
   // Money to/from yourself
   const ht = holderTokens(holder);
   const isSelf = ht && !d.includes('&') && ht.every(tok => up.includes(tok));
+  if (isSelf && t.book === 'personal' && t.amount >= salary.min && +t.date.slice(8, 10) >= salary.fromDay) return 'salary';
   for (const r of BUILT_IN) {
     if (r.pot && !isPot) continue;
     if (r.book && r.book !== t.book) continue;
