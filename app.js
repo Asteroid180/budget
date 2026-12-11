@@ -154,14 +154,19 @@ function render() {
   const rows = kind => S.categories.filter(c => c.kind === kind && cur.byCat[c.id])
     .sort((a, b) => cur.byCat[b.id] - cur.byCat[a.id]);
   const spendRows = rows('spend');
-  const maxSpend = Math.max(1, ...spendRows.map(c => cur.byCat[c.id]));
+  // Pie: five largest categories get colours (in size order, so neighbouring slices use
+  // neighbouring, colour-blind-checked palette slots); the rest share one grey slice.
+  const positive = spendRows.filter(c => cur.byCat[c.id] > 0);
+  const top = positive.slice(0, positive.length > 6 ? 5 : 6).map((c, i) => ({ id: c.id, name: c.name, v: cur.byCat[c.id], col: i < 5 ? `var(--s${i + 1})` : 'var(--s-rest)' }));
+  const restIds = positive.slice(top.length).map(c => c.id);
+  const slices = restIds.length ? [...top, { id: null, name: `Everything else (${restIds.length})`, v: restIds.reduce((s, id) => s + cur.byCat[id], 0), col: 'var(--s-rest)' }] : top;
+  const swatch = id => { const sl = top.find(x => x.id === id); return sl ? sl.col : restIds.includes(id) ? 'var(--s-rest)' : 'transparent'; };
   const catRow = (c, max, total) => {
     const v = cur.byCat[c.id]; const n = monthTx.filter(t => t.cat === c.id && !isPotInternal(t)).length;
     const pct = total > 0 && v > 0 ? Math.round(v / total * 100) + '% · ' : '';
     return `<button class="cat-row" data-cat="${c.id}" aria-pressed="${V.cat === c.id}">
-      <span class="c-name">${esc(c.name)}</span><span class="c-val num">${c.kind === 'transfer' ? (v >= 0 ? fmt(v) + ' out' : '+' + fmt(-v) + ' in') : fmt(v)}</span>
-      ${max ? `<span class="c-bar"><i style="width:${Math.max(0, v / max * 100)}%"></i></span>` : ''}
-      <span class="c-meta">${pct}${n} transaction${n === 1 ? '' : 's'}</span></button>`;
+      <span class="c-name">${max ? `<i class="sw" style="background:${swatch(c.id)}"></i>` : ''}${esc(c.name)}</span><span class="c-val num">${c.kind === 'transfer' ? (v >= 0 ? fmt(v) + ' out' : '+' + fmt(-v) + ' in') : fmt(v)}</span>
+      <span class="c-meta" ${max ? 'style="padding-left:18px"' : ''}>${pct}${n} transaction${n === 1 ? '' : 's'}</span></button>`;
   };
   const otherRows = [...rows('income'), ...rows('transfer')];
 
@@ -190,7 +195,8 @@ function render() {
       </section>
       <section class="card">
         <h2>Spending by category</h2>
-        ${spendRows.map(c => catRow(c, maxSpend, cur.spent)).join('') || '<p style="color:var(--text-2)">Nothing spent this month.</p>'}
+        ${slices.length ? `<div class="donut ${V.cat ? 'has-sel' : ''}" id="donut"></div>` : ''}
+        ${spendRows.map(c => catRow(c, 1, cur.spent)).join('') || '<p style="color:var(--text-2)">Nothing spent this month.</p>'}
         ${otherRows.length ? `<div class="sub-head">Money in &amp; transfers</div>${otherRows.map(c => catRow(c, 0, 0)).join('')}` : ''}
       </section>
     </div>
@@ -200,6 +206,7 @@ function render() {
   </div>`;
 
   drawChart(trendMonths.map(m => ({ m, v: trendVal(m) })));
+  drawDonut(slices, cur.spent);
   renderTx(all, bookTx, monthTx);
 }
 
@@ -276,6 +283,34 @@ function drawChart(data) {
     r.addEventListener('mouseenter', show);
     r.addEventListener('mouseleave', () => tip.classList.remove('show'));
     r.addEventListener('click', () => { V.month = d.m; V.limit = 60; render(); });
+  });
+}
+
+// ---------- Donut ----------
+function drawDonut(slices, spent) {
+  const el = $('#donut'); if (!el) return;
+  const total = slices.reduce((s, x) => s + x.v, 0); if (total <= 0) return el.remove();
+  const R = 100, r = 62, C = 110;
+  const pt = (a, rad) => [C + rad * Math.sin(a), C - rad * Math.cos(a)];
+  let a0 = 0, paths = '';
+  slices.forEach((s, i) => {
+    const a1 = a0 + s.v / total * 2 * Math.PI, big = a1 - a0 > Math.PI ? 1 : 0;
+    const d = slices.length === 1
+      ? `M${C},${C - R} A${R},${R} 0 1 1 ${C - 0.01},${C - R} Z M${C},${C - r} A${r},${r} 0 1 0 ${C + 0.01},${C - r} Z`
+      : (() => { const [x1, y1] = pt(a0, R), [x2, y2] = pt(a1, R), [x3, y3] = pt(a1, r), [x4, y4] = pt(a0, r);
+          return `M${x1},${y1} A${R},${R} 0 ${big} 1 ${x2},${y2} L${x3},${y3} A${r},${r} 0 ${big} 0 ${x4},${y4} Z`; })();
+    paths += `<path d="${d}" fill="${s.col}" stroke="var(--card)" stroke-width="2" stroke-linejoin="round" fill-rule="evenodd" data-i="${i}" class="${s.id && s.id === V.cat ? 'sel' : ''}"/>`;
+    a0 = a1;
+  });
+  const selSlice = slices.find(s => s.id && s.id === V.cat);
+  const midHtml = s => s ? `<b class="num">${fmt0(s.v)}</b><span>${esc(s.name)} · ${Math.round(s.v / total * 100)}%</span>` : `<b class="num">${fmt0(spent)}</b><span>spent</span>`;
+  el.innerHTML = `<svg viewBox="0 0 220 220" role="img" aria-label="Spending split by category">${paths}</svg><div class="mid">${midHtml(selSlice)}</div>`;
+  const mid = el.querySelector('.mid');
+  el.querySelectorAll('path').forEach(p => {
+    const s = slices[+p.dataset.i];
+    p.addEventListener('mouseenter', () => { mid.innerHTML = midHtml(s); });
+    p.addEventListener('mouseleave', () => { mid.innerHTML = midHtml(selSlice); });
+    p.addEventListener('click', () => { if (!s.id) { mid.innerHTML = midHtml(s); return; } V.cat = V.cat === s.id ? null : s.id; V.limit = 60; render(); });
   });
 }
 
