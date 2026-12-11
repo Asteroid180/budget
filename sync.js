@@ -45,12 +45,19 @@ async function decrypt(env, pass) {
 }
 
 // ---------- GitHub ----------
+// Only headers on GitHub's CORS allow-list may be sent from a web page (Authorization,
+// Content-Type, If-Match, …); Accept is always allowed. Anything else fails the preflight.
 async function gh(cfg, path, opts = {}) {
-  const r = await fetch(`${API}/repos/${cfg.repo}/${path}`, {
-    ...opts, cache: 'no-store',
-    headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) },
-  });
-  return r;
+  try {
+    return await fetch(`${API}/repos/${cfg.repo}/${path}`, {
+      ...opts, cache: 'no-store',
+      headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', ...(opts.headers || {}) },
+    });
+  } catch (e) {
+    throw new Error(navigator.onLine
+      ? 'Couldn’t reach GitHub. If you use a content blocker or strict tracking protection, allow api.github.com for this site.'
+      : 'You’re offline.');
+  }
 }
 const ghError = async (r, what) => {
   let msg = ''; try { msg = (await r.json()).message || ''; } catch {}
@@ -83,7 +90,7 @@ async function pull(cfg) {
 async function push(cfg, env, sha) {
   const body = { message: `Sync from ${cfg.device || 'device'}`, content: b64(new TextEncoder().encode(JSON.stringify(env))) };
   if (sha) body.sha = sha;
-  const r = await gh(cfg, `contents/${FILE}`, { method: 'PUT', body: JSON.stringify(body) });
+  const r = await gh(cfg, `contents/${FILE}`, { method: 'PUT', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
   if (r.status === 409 || r.status === 422) return { conflict: true };
   if (!r.ok) throw await ghError(r, 'Uploading');
   return { sha: (await r.json()).content.sha };
