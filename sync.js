@@ -45,20 +45,24 @@ async function decrypt(env, pass) {
 }
 
 // ---------- GitHub ----------
-// Only headers on GitHub's CORS allow-list may be sent from a web page (Authorization,
-// Content-Type, If-Match, …); Accept is always allowed. Anything else fails the preflight.
+// Requests from a web page must pass GitHub's CORS check: only Authorization, Content-Type,
+// If-* and X-Requested-With may be added (Accept is always allowed), and no redirects.
+// So: no extra headers, no fetch cache option (Firefox turns it into Cache-Control/Pragma
+// headers), and exact URLs with no trailing slash. A timestamp parameter avoids stale GETs.
 async function gh(cfg, path, opts = {}) {
+  let url = `${API}/repos/${cfg.repo}${path ? '/' + path : ''}`;
+  if (!opts.method || opts.method === 'GET') url += (url.includes('?') ? '&' : '?') + 't=' + Date.now();
   try {
-    return await fetch(`${API}/repos/${cfg.repo}/${path}`, {
-      ...opts, cache: 'no-store',
+    return await fetch(url, {
+      ...opts,
       headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', ...(opts.headers || {}) },
     });
   } catch (e) {
-    throw new Error(navigator.onLine
-      ? 'Couldn’t reach GitHub. If you use a content blocker or strict tracking protection, allow api.github.com for this site.'
-      : 'You’re offline.');
+    if (!navigator.onLine) throw new Error('You’re offline.');
+    throw new Error(`Couldn’t reach GitHub (${e.message || e.name}). If you use a content blocker or strict tracking protection, allow api.github.com for this site.`);
   }
 }
+
 const ghError = async (r, what) => {
   let msg = ''; try { msg = (await r.json()).message || ''; } catch {}
   const hint = r.status === 401 ? 'The access token is wrong or has expired.' :
